@@ -20,6 +20,12 @@ if (!project) {
 }
 
 console.log(`Deploying to ${project}${values.only ? ` (${values.only} only)` : ""}. This usually takes a few minutes.`);
+// An update can add a secret that projects set up earlier don't have yet.
+if (!values.only || values.only.includes("functions")) {
+  const created = cloud.ensureSecrets(realExec, project);
+  if (!created) console.log("Couldn't check the secrets the functions need. Carrying on, but if the deploy fails over a missing secret, run npm run setup.");
+  else if (created.length) console.log(`Set placeholders for new secrets: ${created.join(", ")}.`);
+}
 const ok = await deployWithRetry(realExec, { project, only: values.only });
 if (!ok) {
   console.log("\nThe deploy failed. See docs/deploy.md, Troubleshooting.");

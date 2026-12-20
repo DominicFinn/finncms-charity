@@ -27,9 +27,11 @@ export function OrgSettingsAdmin() {
           onSubmit={(e) => {
             e.preventDefault();
             setSaved(false);
+            // Visit check-ins have their own page. Sending them from here could undo a change made there.
+            const rest = Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith("visit")));
             save.mutate(
               {
-                ...s,
+                ...rest,
                 allowedDomains: domains.split(/[\s,]+/).map((d) => d.trim().toLowerCase()).filter(Boolean),
                 analyticsAllowedOrigins: origins.split(/[\s,]+/).map((o) => o.trim().toLowerCase().replace(/\/+$/, "")).filter(Boolean),
               },

@@ -26,6 +26,8 @@ export interface UserDoc {
   active: boolean;
   invited: boolean;
   calendarConnected?: boolean;
+  /** International format. Empty when removed. */
+  mobile?: string;
   createdAt: Timestamp;
   lastSeenAt?: Timestamp;
 }
@@ -98,6 +100,7 @@ async function provision(caller: Caller, org: OrgSettings): Promise<UserDoc | nu
       displayName: (invite.get("displayName") as string | undefined) || base.displayName,
       roleIds: invite.get("roleIds") ?? [],
       active: invite.get("active") !== false,
+      mobile: invite.get("mobile"),
       createdAt: invite.get("createdAt") ?? base.createdAt,
     };
     await db.runTransaction(async (tx) => {

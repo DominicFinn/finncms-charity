@@ -14,6 +14,8 @@ Firestore and Storage security rules deny all access from browsers. Nothing can 
 
 There is one other way data comes in: the `referralsIntake` function, which the charity's website calls with an integration key to send a referral. It can only add a referral to the triage queue. It can't read anything, and it writes its own audit entry with the channel "integration". [referrals.md](referrals.md) describes it.
 
+The `visitAlerts` function is also public. It lets a contact confirm they're dealing with a missed check-out from a link in a text, and takes callbacks from the alert provider. Each link is random, stored as a hash and works for one alert, callbacks must be signed by the provider, and no client details are returned.
+
 ## The operation registry
 
 `packages/shared/src/ops.ts` lists every operation with its input schema, the permission it needs, a description, whether it changes data and whether it's offered over MCP. The web app's API client, the server dispatcher and the MCP tool list are all driven from it, so adding an operation means:
@@ -38,6 +40,7 @@ Audit `detail` text never contains personal data. That's why the erasure operati
 | --- | --- | --- |
 | Client | id, status, help categories, postcode district, created and last activity month | everything else |
 | Sessions | type, status, duration, help categories, staff member, location from the managed list, month | notes, "Other" location description, exact time, town |
+| Visit check-ins | staff member, status, month | times, notes, who was alerted |
 | Callbacks | assignee, status, month | reason, exact time |
 | Outcomes | answers to non free text questions, help category, perspective, month, postcode district | free text answers, town, location |
 | Safeguarding (closed) | severity, status, month | description, history |
@@ -82,6 +85,7 @@ Reports read sessions, callbacks and outcomes and aggregate them in the function
 | --- | --- | --- |
 | `retentionDaily` | 02:30 every day | Anonymise clients past the retention period, warn managers about upcoming ones, remove personal details from referrals decided more than the referral retention period ago, remove abandoned uploads |
 | `callbackReminders` | every 15 minutes | In-app notifications when a callback is coming up and when it's overdue |
+| `visitAlertsRun` | every minute | Texts and calls for missed check-outs, and reminders to check in. [visit-check-ins.md](visit-check-ins.md) describes it |
 
 ## Calendar sync
 

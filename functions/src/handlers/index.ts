@@ -14,6 +14,7 @@ import { questionnaireHandlers } from "./questionnaires.js";
 import { referralHandlers } from "./referrals.js";
 import { reportHandlers } from "./reports.js";
 import { safeguardingHandlers } from "./safeguarding.js";
+import { visitHandlers } from "./visits.js";
 
 const groups = [
   meHandlers,
@@ -31,6 +32,7 @@ const groups = [
   referralHandlers,
   meetingHandlers,
   analyticsHandlers,
+  visitHandlers,
 ];
 
 export const handlers = Object.assign({}, ...groups) as Handlers;

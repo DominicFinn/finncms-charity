@@ -53,6 +53,13 @@
         }
       },
       {
+        "source": "/api/visit-alerts/**",
+        "function": {
+          "functionId": "visitAlerts",
+          "region": "europe-west2"
+        }
+      },
+      {
         "source": "/api/collect",
         "function": {
           "functionId": "collect",

@@ -120,6 +120,8 @@ export interface SessionLocation {
   id: string;
   name: string;
   isOther: boolean;
+  /** Staff check in and out of visits here, and someone is alerted if they don't check out. */
+  requiresCheckIn?: boolean;
   archived: boolean;
 }
 
@@ -157,6 +159,74 @@ export interface Session {
   status: SessionStatus;
   createdAt: ISODate;
   createdBy: string;
+  /** The safety check-in for this visit, if there is one. */
+  check?: VisitCheck;
+}
+
+// Visit check-ins
+
+/** "not_started" means the visit's start time passed with no check-in and the staff member was reminded. */
+export type VisitCheckStatus = "not_started" | "open" | "closed";
+
+export type VisitAlertKind = "sms" | "call";
+/** Why an alert was sent. */
+export type VisitAlertPurpose = "check_in_reminder" | "check_out_reminder" | "escalation" | "stand_down";
+/** "confirmed" means the person followed the link or pressed 1. */
+export type VisitAlertResult = "sending" | "sent" | "delivered" | "failed" | "unanswered" | "confirmed";
+
+export interface VisitAlert {
+  id: string;
+  at: ISODate;
+  kind: VisitAlertKind;
+  purpose: VisitAlertPurpose;
+  toUid: string;
+  result: VisitAlertResult;
+}
+
+/** A staff member's check-in and check-out for one session. */
+export interface VisitCheck {
+  sessionId: string;
+  clientId: string;
+  staffUid: string;
+  status: VisitCheckStatus;
+  checkedInAt?: ISODate;
+  /** When the staff member should have checked out by. */
+  dueAt?: ISODate;
+  closedAt?: ISODate;
+  /** The staff member, or whoever closed the alert for them. */
+  closedBy?: string;
+  closedNote?: string;
+  /** The contact dealing with a missed check-out. */
+  acknowledgedAt?: ISODate;
+  acknowledgedBy?: string;
+  /** Everyone on the list was tried and nobody confirmed. */
+  unanswered?: boolean;
+  /** Only for the staff member and people with visits.monitor. */
+  alerts?: VisitAlert[];
+}
+
+/** Everything someone needs when checking in or out, or following up a missed check-out. */
+export interface VisitDetail {
+  session: Session;
+  clientName: string;
+  address: string[];
+  staffName: string;
+  staffMobile?: string;
+  check?: VisitCheck;
+}
+
+export interface VisitAlertStatus {
+  /** Check-ins are switched on for the organisation. */
+  enabled: boolean;
+  /** The alert job has run in the last few minutes. If not, a missed check-out may not raise an alert. */
+  running: boolean;
+  lastRunAt?: ISODate;
+  /** The rest is only for people who manage settings. */
+  provider?: string;
+  problems?: string[];
+  test?: { requestedAt: ISODate; smsConfirmed: boolean; callConfirmed: boolean; error?: string };
+  /** A test has passed with the current provider, so check-ins can be switched on. */
+  tested?: boolean;
 }
 
 export type CallbackStatus = "open" | "done" | "cancelled";
@@ -300,6 +370,8 @@ export interface UserRecord {
   /** True when the user was invited but has not signed in yet. */
   invited: boolean;
   calendarConnected: boolean;
+  /** Used only for visit check-in alerts. International format, such as +447700900000. */
+  mobile?: string;
   createdAt: ISODate;
   lastSeenAt?: ISODate;
 }
@@ -330,6 +402,16 @@ export interface OrgSettings {
   quorumFraction: number;
   /** Website origins allowed to send page views to the analytics endpoint, such as https://www.example.org. */
   analyticsAllowedOrigins: string[];
+  /** Staff can check in and out of visits, and missed check-outs raise an alert. */
+  visitCheckInEnabled: boolean;
+  /** Texted first when someone doesn't check out. */
+  visitFirstContactUid: string;
+  /** Phoned when the first contact doesn't confirm. */
+  visitSecondContactUid: string;
+  /** Minutes after the reminder to the staff member before the first contact is texted. */
+  visitGraceMinutes: number;
+  /** Minutes the first contact has to confirm before the second is phoned. */
+  visitResponseMinutes: number;
 }
 
 export const DEFAULT_ORG_SETTINGS: OrgSettings = {
@@ -344,12 +426,17 @@ export const DEFAULT_ORG_SETTINGS: OrgSettings = {
   quorumMinimum: 3,
   quorumFraction: 0,
   analyticsAllowedOrigins: [],
+  visitCheckInEnabled: false,
+  visitFirstContactUid: "",
+  visitSecondContactUid: "",
+  visitGraceMinutes: 10,
+  visitResponseMinutes: 10,
 };
 
 export interface Notification {
   id: string;
   userUid: string;
-  kind: "callback_due" | "callback_overdue" | "safeguarding_assigned" | "retention_upcoming" | "referral_assigned";
+  kind: "callback_due" | "callback_overdue" | "safeguarding_assigned" | "retention_upcoming" | "referral_assigned" | "visit_overdue";
   message: string;
   link?: string;
   createdAt: ISODate;

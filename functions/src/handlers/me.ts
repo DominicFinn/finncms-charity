@@ -5,6 +5,7 @@ import type { HandlerGroup } from "../core/dispatch.js";
 import { C, db, docOut } from "../core/firebase.js";
 import { userOut } from "./admin.js";
 import { clientNames } from "./common.js";
+import { withChecks } from "../visits/store.js";
 import { retentionCutoff } from "../jobs/retention.js";
 
 export const meHandlers: HandlerGroup = {
@@ -20,7 +21,7 @@ export const meHandlers: HandlerGroup = {
     const now = Timestamp.now();
     const weekAhead = Timestamp.fromMillis(now.toMillis() + 7 * 86_400_000);
     const canSee = ctx.can("clients.view");
-    const [callbacks, sessions, notifications, safeguarding, retention, referrals, meetingActions] = await Promise.all([
+    const [callbacks, sessions, notifications, safeguarding, retention, referrals, meetingActions, myVisits, overdueVisits] = await Promise.all([
       canSee
         ? db.collection(C.callbacks).where("assigneeUid", "==", ctx.uid).where("status", "==", "open").orderBy("dueAt").limit(100).get()
         : null,
@@ -53,10 +54,12 @@ export const meHandlers: HandlerGroup = {
             .count()
             .get()
         : null,
+      db.collection(C.visitChecks).where("staffUid", "==", ctx.uid).where("status", "==", "open").get(),
+      ctx.can("visits.monitor") ? db.collection(C.visitChecks).where("status", "==", "open").where("dueAt", "<", now).count().get() : null,
     ]);
 
     const cbs = callbacks?.docs.map((d) => docOut<Callback>(d)) ?? [];
-    const ses = (sessions?.docs.map((d) => docOut<Session>(d)) ?? []).filter((s) => s.status === "scheduled");
+    const ses = await withChecks(ctx, (sessions?.docs.map((d) => docOut<Session>(d)) ?? []).filter((s) => s.status === "scheduled"));
     const names = await clientNames(ctx, [...cbs.map((c) => c.clientId), ...ses.map((s) => s.clientId)]);
     const named = <T extends { clientId: string }>(x: T) => ({ ...x, clientName: names.get(x.clientId) ?? "Unknown client" });
     const nowIso = now.toDate().toISOString();
@@ -69,6 +72,8 @@ export const meHandlers: HandlerGroup = {
       newReferrals: referrals?.data().count,
       retentionDue: retention?.data().count,
       overdueMeetingActions: meetingActions?.data().count,
+      myOpenVisits: myVisits.docs.map((d) => ({ sessionId: d.id, dueAt: (d.get("dueAt") as Timestamp).toDate().toISOString() })),
+      overdueVisits: overdueVisits?.data().count,
     };
   },
 

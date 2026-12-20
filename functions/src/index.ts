@@ -9,6 +9,8 @@ import { REGION } from "./core/firebase.js";
 import { handlers } from "./handlers/index.js";
 import { runReminders } from "./jobs/reminders.js";
 import { runRetention } from "./jobs/retention.js";
+import { ALERT_PROVIDER_SECRET, alertProvider } from "./alerts/index.js";
+import { runVisitAlerts } from "./visits/escalate.js";
 
 setGlobalOptions({ region: REGION, maxInstances: 10 });
 
@@ -44,6 +46,14 @@ export const callbackReminders = onSchedule({ schedule: "every 15 minutes", time
   await runReminders();
 });
 
+export const visitAlertsRun = onSchedule(
+  { schedule: "every 1 minutes", timeZone: "Europe/London", region: REGION, timeoutSeconds: 110, secrets: [ALERT_PROVIDER_SECRET] },
+  async () => {
+    await runVisitAlerts(alertProvider());
+  },
+);
+
+export { visitAlerts } from "./visits/endpoint.js";
 export { mcp } from "./mcp.js";
 export { referralsIntake } from "./intake.js";
 export { collect } from "./analytics/collect.js";

@@ -180,9 +180,9 @@ async function main() {
   writeFileSync(join(REPO_ROOT, ".firebaserc"), plan.firebaserc(project));
   writeFileSync(envPath, plan.functionsEnv(existingEnv, answers));
   done(`Wrote .firebaserc and functions/.env.${project}. Neither holds secrets.`);
-  if (cloud.secretExists(x, project)) done("Calendar secret already set.");
-  else if (cloud.setPlaceholderSecret(x, project)) done("Set a placeholder calendar secret. Replace it if you turn on calendar sync.");
-  else stop("Couldn't set the calendar secret. Check Secret Manager is on and run this again.");
+  const created = cloud.ensureSecrets(x, project);
+  if (!created) stop("Couldn't set the secrets. Check Secret Manager is on and run this again.");
+  done(created.length ? `Set placeholders for ${created.join(" and ")}. Replace them if you turn on calendar sync or visit check-ins.` : "Secrets already set.");
   if (cloud.hasWebApp(x, project)) done("Web app already registered.");
   else if (cloud.createWebApp(x, project, orgName)) done("Registered the web app.");
   else stop("Couldn't register the web app. Add one in Project settings > Your apps and run this again.");

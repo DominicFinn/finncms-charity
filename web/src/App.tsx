@@ -21,6 +21,8 @@ import { SafeguardingPage } from "./pages/Safeguarding";
 import { SessionsPage } from "./pages/Sessions";
 import { ReferralDetailPage } from "./pages/referrals/ReferralDetail";
 import { ReferralsPage } from "./pages/referrals/Referrals";
+import { VisitPage } from "./pages/visits/Visit";
+import { VisitsPage } from "./pages/visits/Visits";
 
 export function App() {
   const { firebaseUser, me, meLoading, accessError } = useAuth();
@@ -45,6 +47,8 @@ export function App() {
         <Route path="clients/:id/:tab?" element={<RequirePermission need="clients.view"><ClientDetailPage /></RequirePermission>} />
         <Route path="callbacks" element={<RequirePermission need="clients.view"><CallbacksPage /></RequirePermission>} />
         <Route path="sessions" element={<RequirePermission need="clients.view"><SessionsPage /></RequirePermission>} />
+        <Route path="visits" element={<RequirePermission need={["visits.monitor", "clients.view"]}><VisitsPage /></RequirePermission>} />
+        <Route path="visits/:sessionId" element={<RequirePermission need="clients.view"><VisitPage /></RequirePermission>} />
         <Route path="referrals" element={<RequirePermission need="referrals.view"><ReferralsPage /></RequirePermission>} />
         <Route path="referrals/:id" element={<RequirePermission need="referrals.view"><ReferralDetailPage /></RequirePermission>} />
         <Route path="safeguarding" element={<RequirePermission need="safeguarding.view"><SafeguardingPage /></RequirePermission>} />

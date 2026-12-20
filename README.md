@@ -2,8 +2,6 @@
 
 An open source client and case management system for small charities. It records the people a charity helps, the help given and the outcomes achieved, and reports on impact by place and type of help. It's built to be secure, fully audited and cheap to run on Firebase.
 
-The first deployment is for Nottingham & Derby Irish Elder Support (NDIE).
-
 ## Screenshots
 
 These show the default theme with made-up demo data. A charity can change the name, colours, fonts and logo.
@@ -27,6 +25,7 @@ These show the default theme with made-up demo data. A charity can change the na
 - **Retention**: a daily job anonymises clients after a configurable period of inactivity. It keeps what's needed for impact reporting and nothing that identifies the person.
 - **Audit**: every read and every change is logged with who, what, when and whether it came from the web app or from Claude.
 - **Claude**: a built in MCP server lets staff use Claude with the system, with exactly their own permissions and the same auditing.
+- **Visit check-ins**: staff check in and out of home visits, and a missed check-out alerts two contacts by text and phone. See [docs/visit-check-ins.md](docs/visit-check-ins.md).
 - **Google Calendar**: sessions and callbacks can appear in each person's own calendar.
 - **Website analytics**: page views, visits, new and returning visitors, top pages, sources and UTM campaigns from the charity's website, with no IP addresses stored. See [docs/analytics.md](docs/analytics.md).
 - **Theming**: one short file sets your name, colours, fonts, corners and logo, and a check tells you if any text would be hard to read. The default is neutral.
@@ -41,7 +40,7 @@ TypeScript throughout. React with shadcn/ui style components on the front end, a
 packages/shared   The API contract: operations, input schemas, types and permissions
 functions         Cloud Functions: the api callable, MCP server, scheduled jobs, calendar sync
 web               The React app
-config/seed       Starting configuration (default and NDIE)
+config/seed       Starting configuration (a minimal default and a fuller example)
 scripts           Seed script
 docs              Architecture, deployment and MCP guides
 ```
@@ -74,10 +73,10 @@ You need Node 24 or later and Java 21 or later (for the Firebase emulators). The
 npm install
 cp web/.env.example web/.env.development.local   # set VITE_USE_EMULATORS=true. Only `npm run dev` reads this name, so it never leaks into a deploy build
 printf 'BOOTSTRAP_SUPERUSER_EMAIL=you@example.org\nAPP_URL=http://localhost:5173\n' > functions/.env.local
-printf 'GOOGLE_OAUTH_CLIENT_SECRET=unused\n' > functions/.secret.local
+printf 'GOOGLE_OAUTH_CLIENT_SECRET=unused\nALERT_PROVIDER_SECRET=unused\n' > functions/.secret.local
 npm run build -w functions
 npx firebase emulators:start --project demo-ccm   # in one terminal
-npm run seed -- --config ndie                      # in another, once the emulators are up
+npm run seed -- --config example                    # in another, once the emulators are up
 npm run dev                                        # the web app on http://localhost:5173
 ```
 
@@ -96,11 +95,13 @@ The integration tests cover sign in and invitations, permission checks, read aud
 
 See [docs/mcp.md](docs/mcp.md). Each person creates a personal access token on their Account page and adds the server to Claude. Claude then works as that person, sees only what they can see, and everything it does appears in the audit log.
 
-## Open questions
+## Licence
 
-- NDIE's retention period needs confirming with its data protection lead. The default is 3 years after a client's last activity. UK GDPR doesn't set a figure, so each charity has to decide its own.
-- The final NDIE questionnaires, help categories and outcome measures. The seed file has a first version based on the spec.
-- The licence. A permissive licence such as MIT or Apache 2.0 is planned. Until one is added the code is not licensed for reuse.
+A permissive licence such as MIT or Apache 2.0 is planned. Until one is added, the code is not licensed for reuse.
+
+## Retention
+
+The system anonymises clients after a period of inactivity, 3 years by default. UK GDPR doesn't set a figure, so each charity should agree its own with whoever leads on data protection, and set it in Admin, Organisation settings.
 
 ## Contributing
 

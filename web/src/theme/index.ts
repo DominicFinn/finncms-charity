@@ -1,5 +1,5 @@
 import { defaultTheme } from "./default";
-import { ndieTheme } from "./ndie";
+import { greenTheme } from "./green";
 import type { Theme, ThemeColours } from "./types";
 
 export type { Theme, ThemeColours } from "./types";
@@ -18,11 +18,12 @@ export const siteTheme: Theme | undefined = Object.values(siteModules)[0]?.defau
 
 export const themes: Record<string, Theme> = {
   default: defaultTheme,
-  ndie: ndieTheme,
+  green: greenTheme,
   ...(siteTheme ? { site: siteTheme } : {}),
 };
 
-export function selectTheme(id: string | undefined, site: Theme | undefined = siteTheme): Theme {
+/** `site` is the site theme, or null for none. Left out, it uses the site folder's theme if there is one. */
+export function selectTheme(id: string | undefined, site: Theme | null = siteTheme ?? null): Theme {
   if (site) return site;
   if (id && themes[id]) return themes[id];
   return defaultTheme;

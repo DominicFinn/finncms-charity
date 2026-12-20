@@ -16,6 +16,18 @@ export function normalisePostcode(postcode: string | undefined | null): string |
   return `${clean.slice(0, -3)} ${clean.slice(-3)}`;
 }
 
+/**
+ * A phone number in international format, or undefined when it doesn't look
+ * like one. Numbers starting with a single 0 are taken as UK numbers.
+ */
+export function normalisePhone(value: string | undefined | null): string | undefined {
+  if (!value) return undefined;
+  let s = value.replace(/\(0\)/g, "").replace(/[\s().-]/g, "");
+  if (s.startsWith("00")) s = `+${s.slice(2)}`;
+  else if (s.startsWith("0")) s = `+44${s.slice(1)}`;
+  return /^\+[1-9]\d{7,14}$/.test(s) ? s : undefined;
+}
+
 export function clientDisplayName(c: { firstName: string; lastName: string; preferredName?: string }): string {
   const first = c.preferredName?.trim() || c.firstName;
   return `${first} ${c.lastName}`.trim();

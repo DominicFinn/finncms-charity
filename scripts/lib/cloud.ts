@@ -29,9 +29,12 @@ export const REQUIRED_APIS = [
 ] as const;
 
 /** HTTP functions that must be callable by anyone (they do their own checks). Cloud Run service names are lower case. */
-export const PUBLIC_SERVICES = ["api", "mcp", "referralsintake", "collect", "calendaroauthcallback"] as const;
+export const PUBLIC_SERVICES = ["api", "mcp", "referralsintake", "collect", "calendaroauthcallback", "visitalerts"] as const;
 
 export const OAUTH_SECRET = "GOOGLE_OAUTH_CLIENT_SECRET";
+export const ALERT_SECRET = "ALERT_PROVIDER_SECRET";
+/** Functions won't deploy unless every secret they use exists, so unused ones hold a placeholder. */
+export const SECRETS = [OAUTH_SECRET, ALERT_SECRET] as const;
 
 const ok = (code: number) => code === 0;
 
@@ -193,13 +196,27 @@ export function secretExists(x: Exec, project: string, name = OAUTH_SECRET): boo
   return ok(x.run("gcloud", ["secrets", "describe", name, "--project", project, "--format=value(name)"]).code);
 }
 
-/** Sets the calendar OAuth secret to a placeholder, so the functions deploy before calendar sync is set up. */
+/** Sets a secret to a placeholder, so the functions deploy before the feature that uses it is set up. */
 export function setPlaceholderSecret(x: Exec, project: string, name = OAUTH_SECRET): boolean {
   return ok(
     x.run("firebase", ["functions:secrets:set", name, "--project", project, "--data-file=-", "--non-interactive", "--force"], {
       input: "not-configured",
     }).code,
   );
+}
+
+/**
+ * Creates any missing secrets with a placeholder. Returns the names created,
+ * or null if they couldn't be checked or set. It works from a full list
+ * because setting a secret replaces its value: a failed check must never be
+ * taken as "missing", or a real token would be overwritten.
+ */
+export function ensureSecrets(x: Exec, project: string): string[] | null {
+  const r = x.run("gcloud", ["secrets", "list", "--project", project, "--format=value(name)"]);
+  if (!ok(r.code)) return null;
+  const existing = new Set(r.stdout.split("\n").map((l) => l.trim().split("/").pop()));
+  const missing = SECRETS.filter((name) => !existing.has(name));
+  return missing.every((name) => setPlaceholderSecret(x, project, name)) ? missing : null;
 }
 
 export function hasWebApp(x: Exec, project: string): boolean {

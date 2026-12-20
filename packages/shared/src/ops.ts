@@ -225,6 +225,14 @@ export const ops = {
     mcp: false,
     write: true,
   }),
+  "me.setMobile": op({
+    // "" removes the number.
+    input: z.object({ mobile: z.string().trim().max(40) }),
+    permission: "authenticated",
+    description: "Set the caller's own mobile number, used for visit check-in alerts.",
+    mcp: false,
+    write: true,
+  }),
   "users.directory": op({
     input: z.object({}),
     permission: "authenticated",
@@ -405,7 +413,7 @@ export const ops = {
     write: false,
   }),
   "sessionLocations.upsert": op({
-    input: z.object({ id: id.optional(), name: shortText.min(1), isOther: z.boolean().default(false), archived: z.boolean().default(false) }),
+    input: z.object({ id: id.optional(), name: shortText.min(1), isOther: z.boolean().default(false), requiresCheckIn: z.boolean().default(false), archived: z.boolean().default(false) }),
     permission: "config.manage",
     description: "Create or update a session location.",
     mcp: false,
@@ -479,6 +487,71 @@ export const ops = {
     permission: "sessions.manage",
     description: "Update a session.",
     mcp: true,
+    write: true,
+  }),
+
+  // Visit check-ins. None are offered over MCP: whether someone is safe is for a person to say.
+  "visitChecks.list": op({
+    input: z.object({}),
+    permission: "visits.monitor",
+    description: "List visits where someone is checked in and hasn't checked out.",
+    mcp: false,
+    write: false,
+  }),
+  "visitChecks.get": op({
+    input: z.object({ sessionId: id }),
+    permission: "clients.view",
+    description: "Get one visit with its check-in.",
+    mcp: false,
+    write: false,
+  }),
+  "visitChecks.checkIn": op({
+    input: z.object({ sessionId: id, dueAt: isoDateTime.optional() }),
+    permission: "sessions.manage",
+    description: "Check in to your own visit. The finish time defaults to now plus the session's duration.",
+    mcp: false,
+    write: true,
+  }),
+  "visitChecks.extend": op({
+    input: z.object({ sessionId: id, minutes: z.number().int().min(5).max(240) }),
+    permission: "sessions.manage",
+    description: "Add time to your own visit.",
+    mcp: false,
+    write: true,
+  }),
+  "visitChecks.checkOut": op({
+    input: z.object({ sessionId: id }),
+    permission: "sessions.manage",
+    description: "Check out of your own visit.",
+    mcp: false,
+    write: true,
+  }),
+  "visitChecks.acknowledge": op({
+    input: z.object({ sessionId: id }),
+    permission: "visits.monitor",
+    description: "Confirm you're dealing with a missed check-out, which stops further alerts.",
+    mcp: false,
+    write: true,
+  }),
+  "visitChecks.close": op({
+    input: z.object({ sessionId: id, note: z.string().trim().min(1).max(2000) }),
+    permission: "visits.monitor",
+    description: "Close someone else's visit once you know they're safe, saying what happened.",
+    mcp: false,
+    write: true,
+  }),
+  "visitAlerts.status": op({
+    input: z.object({}),
+    permission: "authenticated",
+    description: "Whether visit alerts are switched on and running.",
+    mcp: false,
+    write: false,
+  }),
+  "visitAlerts.test": op({
+    input: z.object({}),
+    permission: "config.manage",
+    description: "Send a test text and phone call to your own mobile.",
+    mcp: false,
     write: true,
   }),
 
@@ -715,7 +788,7 @@ export const ops = {
     write: true,
   }),
   "users.update": op({
-    input: z.object({ uid: id, roleIds: z.array(id).max(20).optional(), active: z.boolean().optional(), displayName: shortText.optional() }),
+    input: z.object({ uid: id, roleIds: z.array(id).max(20).optional(), active: z.boolean().optional(), displayName: shortText.optional(), mobile: z.string().trim().max(40).optional() }),
     permission: "users.manage",
     description: "Change a user's roles or deactivate them. Users are never deleted.",
     mcp: false,
@@ -763,6 +836,11 @@ export const ops = {
         quorumMinimum: z.number().int().min(1).max(100),
         quorumFraction: z.number().min(0).max(1),
         analyticsAllowedOrigins: z.array(originSchema).max(20),
+        visitCheckInEnabled: z.boolean(),
+        visitFirstContactUid: id.or(z.literal("")),
+        visitSecondContactUid: id.or(z.literal("")),
+        visitGraceMinutes: z.number().int().min(1).max(120),
+        visitResponseMinutes: z.number().int().min(1).max(60),
       })
       .partial(),
     permission: "config.manage",
@@ -1083,6 +1161,7 @@ export interface ClientExport {
   consents: D.ConsentRecord[];
   safeguarding: D.SafeguardingConcern[];
   referrals: D.Referral[];
+  visitChecks: D.VisitCheck[];
 }
 
 export interface Dashboard {
@@ -1096,6 +1175,10 @@ export interface Dashboard {
   newReferrals?: number;
   /** Open meeting actions past their due date. Only for people who can see meetings. */
   overdueMeetingActions?: number;
+  /** Visits the caller is checked in to now. */
+  myOpenVisits: { sessionId: string; dueAt: D.ISODate }[];
+  /** Visits past their finish time with no check-out. Only for people with visits.monitor. */
+  overdueVisits?: number;
 }
 
 export interface MeetingDetail {
@@ -1119,6 +1202,7 @@ export interface OpOutputs {
   "me.get": D.Me;
   "dashboard.get": Dashboard;
   "notifications.markRead": { ok: true };
+  "me.setMobile": D.UserRecord;
   "users.directory": { uid: string; displayName: string }[];
   "clients.list": Page<D.ClientSummary>;
   "clients.get": D.Client;
@@ -1145,6 +1229,15 @@ export interface OpOutputs {
   "sessions.list": (D.Session & { clientName?: string })[];
   "sessions.create": D.Session;
   "sessions.update": D.Session;
+  "visitChecks.list": D.VisitDetail[];
+  "visitChecks.get": D.VisitDetail;
+  "visitChecks.checkIn": D.VisitCheck;
+  "visitChecks.extend": D.VisitCheck;
+  "visitChecks.checkOut": D.VisitCheck;
+  "visitChecks.acknowledge": D.VisitCheck;
+  "visitChecks.close": D.VisitCheck;
+  "visitAlerts.status": D.VisitAlertStatus;
+  "visitAlerts.test": { ok: true };
   "callbacks.list": (D.Callback & { clientName?: string })[];
   "callbacks.create": D.Callback;
   "callbacks.update": D.Callback;

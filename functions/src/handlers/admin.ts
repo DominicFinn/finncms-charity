@@ -19,6 +19,7 @@ import { fail } from "../core/errors.js";
 import { C, db, docOut, serialise, toIso } from "../core/firebase.js";
 import { omitId, strip } from "./common.js";
 import { disconnectCalendar } from "../calendar.js";
+import { alertStatusRef, assertNotVisitContact, contactProblems, mobileFrom, type AlertStatusDoc } from "../visits/store.js";
 
 export function userOut(uid: string, d: UserDoc): UserRecord {
   return serialise<UserRecord>({
@@ -30,6 +31,7 @@ export function userOut(uid: string, d: UserDoc): UserRecord {
     active: d.active,
     invited: d.invited ?? false,
     calendarConnected: d.calendarConnected ?? false,
+    mobile: d.mobile || undefined,
     createdAt: d.createdAt,
     lastSeenAt: d.lastSeenAt,
   });
@@ -193,6 +195,14 @@ export const adminHandlers: HandlerGroup = {
     }
     const after: OrgSettings = { ...before, ...input };
     if (input.allowedDomains) after.allowedDomains = [...new Set(input.allowedDomains.filter(Boolean))];
+    if (after.visitCheckInEnabled && Object.keys(input).some((k) => k.startsWith("visit"))) {
+      const problems = await contactProblems(after);
+      if (problems.length) throw fail.precondition(problems.join(" "));
+      const alerts = ((await alertStatusRef().get()).data() ?? {}) as AlertStatusDoc;
+      if (!before.visitCheckInEnabled && (!alerts.passed || alerts.passed.provider !== alerts.provider)) {
+        throw fail.precondition("Send a test and confirm both the text and the call before switching visit check-ins on.");
+      }
+    }
     const batch = db.batch();
     batch.set(db.collection(C.config).doc("org"), after);
     await auditInBatch(batch, ctx, {
@@ -240,7 +250,8 @@ export const adminHandlers: HandlerGroup = {
     const snap = await ref.get();
     if (!snap.exists) throw fail.notFound("User");
     const before = snap.data() as UserDoc;
-    const patch: Partial<Pick<UserDoc, "roleIds" | "active" | "displayName">> = strip({
+    const patch: Partial<Pick<UserDoc, "roleIds" | "active" | "displayName" | "mobile">> = strip({
+      mobile: input.mobile === undefined ? undefined : mobileFrom(input.mobile),
       roleIds: input.roleIds,
       active: input.active,
       displayName: input.displayName,
@@ -254,6 +265,7 @@ export const adminHandlers: HandlerGroup = {
       throw fail.precondition("There must always be at least one active super user.");
     }
     if (input.uid === ctx.uid && input.active === false) throw fail.precondition("You can't deactivate yourself.");
+    if (input.active === false || patch.mobile === "") assertNotVisitContact(ctx.org, input.uid);
 
     const batch = db.batch();
     batch.update(ref, patch);
@@ -262,6 +274,8 @@ export const adminHandlers: HandlerGroup = {
       entity: "user",
       entityId: input.uid,
       op: "users.update",
+      // The number itself stays out of the audit log, which can't be edited later.
+      detail: patch.mobile !== undefined && patch.mobile !== (before.mobile ?? "") ? "Mobile number changed" : undefined,
       ...changedFields(
         { roleIds: before.roleIds, active: before.active, displayName: before.displayName },
         { roleIds: after.roleIds, active: after.active, displayName: after.displayName },

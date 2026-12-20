@@ -67,6 +67,7 @@ function UserDialog({ user, trigger }: { user?: UserRecord; trigger: React.React
   const [displayName, setDisplayName] = useState("");
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [active, setActive] = useState(true);
+  const [mobile, setMobile] = useState("");
   const invite = useOpMutation("users.invite", [...INVALIDATES]);
   const update = useOpMutation("users.update", [...INVALIDATES]);
   const isSelf = user?.uid === me.user.uid;
@@ -76,6 +77,7 @@ function UserDialog({ user, trigger }: { user?: UserRecord; trigger: React.React
     setDisplayName(user?.displayName ?? "");
     setRoleIds(user?.roleIds ?? []);
     setActive(user?.active ?? true);
+    setMobile(user?.mobile ?? "");
     invite.reset();
     update.reset();
   };
@@ -92,7 +94,7 @@ function UserDialog({ user, trigger }: { user?: UserRecord; trigger: React.React
           onSubmit={(e) => {
             e.preventDefault();
             const done = { onSuccess: () => setOpen(false) };
-            if (user) update.mutate({ uid: user.uid, roleIds, active, displayName: displayName || undefined }, done);
+            if (user) update.mutate({ uid: user.uid, roleIds, active, displayName: displayName || undefined, mobile: mobile === (user.mobile ?? "") ? undefined : mobile }, done);
             else invite.mutate({ email, displayName: displayName || undefined, roleIds }, done);
           }}
         >
@@ -102,6 +104,11 @@ function UserDialog({ user, trigger }: { user?: UserRecord; trigger: React.React
             </Field>
           )}
           <Field label="Name"><Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
+          {user && (
+            <Field label="Mobile number" hint="Only used for visit check-in alerts.">
+              <Input type="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} />
+            </Field>
+          )}
           <fieldset>
             <legend className="mb-1 text-sm font-medium">Roles</legend>
             {roles.data?.map((r) => (

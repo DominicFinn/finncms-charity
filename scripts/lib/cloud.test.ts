@@ -56,6 +56,20 @@ describe("checks", () => {
     expect(cloud.hasTokenCreator(fake([{ match: /get-iam-policy/, result: { stdout: "{}" } }]).x, "p", sa)).toBe(false);
   });
 
+  it("sets placeholders only for secrets that are missing", () => {
+    const set = /functions:secrets:set/;
+    const one = fake([{ match: /secrets list/, result: { stdout: "projects/1/secrets/GOOGLE_OAUTH_CLIENT_SECRET\n" } }, { match: set, result: {} }]);
+    expect(cloud.ensureSecrets(one.x, "p")).toEqual(["ALERT_PROVIDER_SECRET"]);
+    const all = fake([{ match: /secrets list/, result: { stdout: "GOOGLE_OAUTH_CLIENT_SECRET\nALERT_PROVIDER_SECRET\n" } }]);
+    expect(cloud.ensureSecrets(all.x, "p")).toEqual([]);
+  });
+
+  it("never overwrites secrets it couldn't check", () => {
+    const { x, calls } = fake([{ match: /secrets list/, result: { code: 1 } }]);
+    expect(cloud.ensureSecrets(x, "p")).toBeNull();
+    expect(JSON.stringify(calls)).not.toContain("secrets:set");
+  });
+
   it("lists functions that aren't public", () => {
     const isPublic = JSON.stringify({ bindings: [{ role: "roles/run.invoker", members: ["allUsers"] }] });
     const { x } = fake([

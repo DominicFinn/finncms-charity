@@ -50,6 +50,10 @@ if (number) {
   if (bucket) check(!plan.needsCors(cloud.bucketCorsOrigins(x, bucket), origins), "Uploads allowed from the app", "Uploads not allowed from every app address. Run npm run setup.");
   check(cloud.hasTokenCreator(x, project, cloud.computeServiceAccount(number)), "Functions can sign file links", "Functions can't sign file links. Run npm run setup.");
   check(cloud.secretExists(x, project), "Calendar secret set", "Calendar secret missing. Run npm run setup.");
+  check(cloud.secretExists(x, project, cloud.ALERT_SECRET), "Visit alert secret set", "Visit alert secret missing. Run npm run setup.");
+  if (env?.ALERT_PROVIDER === "twilio") {
+    check(!!env.TWILIO_ACCOUNT_SID && !!env.TWILIO_FROM_NUMBER, "Twilio settings present", `TWILIO_ACCOUNT_SID or TWILIO_FROM_NUMBER is missing from functions/.env.${project}. See docs/visit-check-ins.md.`);
+  }
   check(cloud.hasWebApp(x, project), "Web app registered", "No web app registered. Run npm run setup.");
 
   const notPublic = cloud.servicesNotPublic(x, project);

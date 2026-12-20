@@ -13,6 +13,7 @@ import { RetentionAdmin } from "./Retention";
 import { RolesAdmin } from "./Roles";
 import { TrusteesAdmin } from "./Trustees";
 import { UsersAdmin } from "./Users";
+import { VisitCheckInsAdmin } from "./VisitCheckIns";
 
 const SECTIONS: { id: string; label: string; need: PermissionRequirement; render: () => React.ReactNode }[] = [
   { id: "users", label: "Users", need: "users.manage", render: () => <UsersAdmin /> },
@@ -22,6 +23,7 @@ const SECTIONS: { id: string; label: string; need: PermissionRequirement; render
   { id: "help-categories", label: "Help categories", need: "config.manage", render: () => <HelpCategoriesAdmin /> },
   { id: "session-types", label: "Session types", need: "config.manage", render: () => <SessionTypesAdmin /> },
   { id: "session-locations", label: "Session locations", need: "config.manage", render: () => <SessionLocationsAdmin /> },
+  { id: "visit-check-ins", label: "Visit check-ins", need: "config.manage", render: () => <VisitCheckInsAdmin /> },
   { id: "trustees", label: "Trustees", need: "meetings.manage", render: () => <TrusteesAdmin /> },
   { id: "settings", label: "Organisation settings", need: "config.manage", render: () => <OrgSettingsAdmin /> },
   { id: "retention", label: "Retention", need: "retention.manage", render: () => <RetentionAdmin /> },

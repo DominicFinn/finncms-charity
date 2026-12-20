@@ -11,6 +11,9 @@
  * categories, session and callback counts, types, statuses and managed
  * locations, dates at month level, and postcode district.
  *
+ * Visit check-ins keep the staff member, status and month. Times, notes and
+ * who was alerted are removed.
+ *
  * Referrals linked to the client lose their personal details too.
  *
  * The client's data key is deleted, which makes the before and after values
@@ -58,6 +61,12 @@ export async function anonymiseClient(clientId: string, actor: Actor & { channel
     .get();
   if (!openConcerns.empty) {
     throw fail.precondition("This client has an open safeguarding concern. Close it before anonymising.");
+  }
+
+  const visitChecks = await db.collection(C.visitChecks).where("clientId", "==", clientId).get();
+  // Someone may be at the client's home now, and a missed check-out needs the address.
+  if (visitChecks.docs.some((d) => d.get("status") === "open")) {
+    throw fail.precondition("Someone is checked in to a visit with this client. Wait until they've checked out.");
   }
 
   const byClient = (col: string) => db.collection(col).where("clientId", "==", clientId).get();
@@ -154,6 +163,25 @@ export async function anonymiseClient(clientId: string, actor: Actor & { channel
       raisedAt: monthStart(d.get("raisedAt")),
       description: "",
       history: [],
+      anonymised: true,
+    });
+  }
+
+  for (const d of visitChecks.docs) {
+    put(d.ref, {
+      sessionId: d.id,
+      clientId,
+      staffUid: d.get("staffUid"),
+      status: d.get("status"),
+      checkedInAt: monthStart(d.get("checkedInAt")),
+      closedAt: monthStart(d.get("closedAt")),
+      unanswered: d.get("unanswered") ?? false,
+      alerts: [],
+      step: 0,
+      nextActionAt: null,
+      leaseId: null,
+      escalatedTo: [],
+      standDown: [],
       anonymised: true,
     });
   }

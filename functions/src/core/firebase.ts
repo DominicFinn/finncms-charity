@@ -48,6 +48,8 @@ export const C = {
   meetings: "meetings",
   meetingActions: "meetingActions",
   meetingPapers: "meetingPapers",
+  visitChecks: "visitChecks",
+  visitAlertLinks: "visitAlertLinks",
 } as const;
 
 export { Timestamp };

@@ -131,7 +131,7 @@ export function CallbackDialog({ clientId, callback, trigger }: { clientId: stri
 const SESSION_STATUSES: Session["status"][] = ["scheduled", "completed", "cancelled", "did_not_attend"];
 
 export function SessionItem({ s, showClient, readOnly }: { s: WithName<Session>; showClient?: boolean; readOnly?: boolean }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const types = useSessionTypes(true);
   const cats = useHelpCategories(true);
   const locations = useSessionLocations(true);
@@ -141,6 +141,10 @@ export function SessionItem({ s, showClient, readOnly }: { s: WithName<Session>;
   const locationText = s.locationId
     ? `${location?.name ?? "Unknown location"}${location?.isOther && s.locationOther ? ` (${s.locationOther})` : ""}`
     : undefined;
+  const check = s.check;
+  const checkLabel =
+    check?.status === "open" ? (isOverdue(check.dueAt!) ? "Not checked out" : "On visit") : check?.status === "closed" ? (check.closedBy === check.staffUid ? "Checked out" : "Closed by a contact") : undefined;
+  const ownVisit = s.staffUid === me?.user.uid && s.status === "scheduled" && !!me?.org.visitCheckInEnabled && !!location?.requiresCheckIn;
   return (
     <li className="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
@@ -152,6 +156,11 @@ export function SessionItem({ s, showClient, readOnly }: { s: WithName<Session>;
           )}
           <span className="font-medium">{type?.name ?? "Session"}</span>
           <Badge variant={s.status === "completed" ? "success" : s.status === "scheduled" ? "secondary" : "outline"}>{humanise(s.status)}</Badge>
+          {checkLabel && (
+            <Link to={`/visits/${s.id}`}>
+              <Badge variant={checkLabel === "Not checked out" ? "destructive" : check?.status === "open" ? "success" : "outline"}>{checkLabel}</Badge>
+            </Link>
+          )}
         </div>
         <p className="text-sm text-muted-foreground">
           {formatDateTime(s.startsAt)} · {s.durationMinutes} min · {name(s.staffUid)}
@@ -170,8 +179,14 @@ export function SessionItem({ s, showClient, readOnly }: { s: WithName<Session>;
         )}
         {s.notes && <p className="whitespace-pre-wrap text-sm">{s.notes}</p>}
       </div>
-      {can("sessions.manage") && !readOnly && (
-        <SessionDialog clientId={s.clientId} session={s} trigger={<Button variant="outline" size="sm"><Pencil /> Edit</Button>} />
+      {can("sessions.manage") && (
+        <div className="flex shrink-0 gap-2">
+          {/* Shown even when the client is read only, so nobody is stuck unable to check out. */}
+          {(check?.status === "open" ? s.staffUid === me?.user.uid : ownVisit && !readOnly && check?.status !== "closed") && (
+            <Button asChild size="sm"><Link to={`/visits/${s.id}`}>{check?.status === "open" ? "Check out" : "Check in"}</Link></Button>
+          )}
+          {!readOnly && <SessionDialog clientId={s.clientId} session={s} trigger={<Button variant="outline" size="sm"><Pencil /> Edit</Button>} />}
+        </div>
       )}
     </li>
   );

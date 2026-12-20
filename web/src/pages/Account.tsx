@@ -1,4 +1,4 @@
-import { Calendar, Check, Copy, KeyRound, Plus } from "lucide-react";
+import { Calendar, Check, Copy, KeyRound, Phone, Plus } from "lucide-react";
 import { useState } from "react";
 import { Field } from "@/components/Field";
 import { PageHeader } from "@/components/PageHeader";
@@ -31,12 +31,43 @@ export function AccountPage() {
             </div>
           </CardHeader>
         </Card>
+        <MobileCard />
         {me.org.calendarSyncEnabled && <CalendarCard />}
         <Can need="mcp.use">
           <TokensCard />
         </Can>
       </div>
     </>
+  );
+}
+
+function MobileCard() {
+  const me = useMe();
+  const [mobile, setMobile] = useState(me.user.mobile ?? "");
+  const save = useOpMutation("me.setMobile", ["me.get"]);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Phone className="size-5" aria-hidden /> Mobile number</CardTitle>
+        <CardDescription>
+          Used only for visit check-ins: to remind you, to reach you if you don't check out, and to alert you if you're someone's contact.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({ mobile }, { onSuccess: (u) => setMobile(u.mobile ?? "") });
+          }}
+        >
+          <Field label="Mobile number"><Input type="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} /></Field>
+          <MutationError error={save.error} />
+          {save.isSuccess && <Alert variant="info">Saved.</Alert>}
+          <Button type="submit" className="self-start" disabled={save.isPending}>Save</Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 

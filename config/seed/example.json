@@ -50,7 +50,8 @@
   "sessionLocations": [
     {
       "id": "clients-home",
-      "name": "Client's home"
+      "name": "Client's home",
+      "requiresCheckIn": true
     },
     {
       "id": "hospital",

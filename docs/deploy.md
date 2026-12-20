@@ -48,7 +48,7 @@ It uses `site/seed.json` for the starting lists if you have one, otherwise the d
 5. Creates the database and file storage in London (europe-west2).
 6. Lets the app sign file links and accept uploads from its own addresses.
 7. Writes `.firebaserc` and `functions/.env.<project id>`. Neither holds secrets.
-8. Sets a placeholder for the calendar secret and registers the web app.
+8. Sets placeholders for the calendar and visit alert secrets and registers the web app.
 9. Builds and deploys. A new project often fails the first deploy while Google sets up permissions, so setup waits and tries again.
 10. Loads your starting lists.
 11. Allows sign in from the app's addresses.

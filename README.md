@@ -25,6 +25,7 @@ These show the default theme with made-up demo data. A charity can change the na
 - **Retention**: a daily job anonymises clients after a configurable period of inactivity. It keeps what's needed for impact reporting and nothing that identifies the person.
 - **Audit**: every read and every change is logged with who, what, when and whether it came from the web app or from Claude.
 - **Claude**: a built in MCP server lets staff use Claude with the system, with exactly their own permissions and the same auditing.
+- **Visit check-ins**: staff check in and out of home visits, and a missed check-out alerts two contacts by text and phone. See [docs/visit-check-ins.md](docs/visit-check-ins.md).
 - **Google Calendar**: sessions and callbacks can appear in each person's own calendar.
 - **Website analytics**: page views, visits, new and returning visitors, top pages, sources and UTM campaigns from the charity's website, with no IP addresses stored. See [docs/analytics.md](docs/analytics.md).
 - **Theming**: one short file sets your name, colours, fonts, corners and logo, and a check tells you if any text would be hard to read. The default is neutral.
@@ -72,7 +73,7 @@ You need Node 24 or later and Java 21 or later (for the Firebase emulators). The
 npm install
 cp web/.env.example web/.env.development.local   # set VITE_USE_EMULATORS=true. Only `npm run dev` reads this name, so it never leaks into a deploy build
 printf 'BOOTSTRAP_SUPERUSER_EMAIL=you@example.org\nAPP_URL=http://localhost:5173\n' > functions/.env.local
-printf 'GOOGLE_OAUTH_CLIENT_SECRET=unused\n' > functions/.secret.local
+printf 'GOOGLE_OAUTH_CLIENT_SECRET=unused\nALERT_PROVIDER_SECRET=unused\n' > functions/.secret.local
 npm run build -w functions
 npx firebase emulators:start --project demo-ccm   # in one terminal
 npm run seed -- --config example                    # in another, once the emulators are up

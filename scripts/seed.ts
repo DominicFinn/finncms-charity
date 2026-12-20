@@ -36,7 +36,7 @@ interface Seed {
   org?: Record<string, unknown>;
   helpCategories?: { id: string; name: string; description?: string }[];
   sessionTypes?: { id: string; name: string; inPerson: boolean }[];
-  sessionLocations?: { id: string; name: string; isOther?: boolean }[];
+  sessionLocations?: { id: string; name: string; isOther?: boolean; requiresCheckIn?: boolean }[];
   questions?: { id: string; text: string; type: string; options?: string[]; scale?: unknown; helpText?: string }[];
   questionSets?: { id: string; name: string; kind: string; sensitive?: boolean; attachByDefault?: boolean; questionIds: string[]; description?: string }[];
 }
@@ -74,7 +74,7 @@ for (const r of DEFAULT_ROLES) {
 await put("config", "org", { ...DEFAULT_ORG_SETTINGS, ...(seed.org ?? {}) });
 for (const c of seed.helpCategories ?? []) await put("helpCategories", c.id, { name: c.name, description: c.description ?? null, archived: false });
 for (const t of seed.sessionTypes ?? []) await put("sessionTypes", t.id, { name: t.name, inPerson: t.inPerson, archived: false });
-for (const l of seed.sessionLocations ?? []) await put("sessionLocations", l.id, { name: l.name, isOther: !!l.isOther, archived: false });
+for (const l of seed.sessionLocations ?? []) await put("sessionLocations", l.id, { name: l.name, isOther: !!l.isOther, requiresCheckIn: !!l.requiresCheckIn, archived: false });
 for (const { id, ...q } of seed.questions ?? []) await put("questions", id, { ...q, archived: false });
 for (const { id, ...s } of seed.questionSets ?? []) {
   await put("questionSets", id, { sensitive: false, attachByDefault: false, ...s, archived: false });

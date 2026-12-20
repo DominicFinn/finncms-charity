@@ -11,6 +11,7 @@ export const PERMISSIONS = {
   "questionnaires.viewSensitive": "View and answer sensitive question sets (health, finance)",
   "questionnaires.manage": "Manage questions, question sets and outcome measures",
   "sessions.manage": "Create and edit sessions",
+  "visits.monitor": "See who is out on a visit, and follow up and close missed check-outs",
   "callbacks.manage": "Create and edit callbacks, including assigning them to others",
   "outcomes.record": "Record outcomes",
   "files.upload": "Upload and attach files",

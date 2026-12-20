@@ -9,6 +9,7 @@ import {
 import { FieldValue, FieldPath, Timestamp, type Query } from "firebase-admin/firestore";
 import { auditInBatch, changedFields } from "../core/audit.js";
 import type { Ctx } from "../core/context.js";
+import { checkOut, type CheckDoc } from "../visits/store.js";
 import type { HandlerGroup } from "../core/dispatch.js";
 import { fail } from "../core/errors.js";
 import { C, db, docOut, newId, serialise } from "../core/firebase.js";
@@ -249,7 +250,7 @@ export const clientHandlers: HandlerGroup = {
     const { client } = await loadClient(input.id);
     ctx.touched.add(input.id);
     const byClient = (col: string) => db.collection(col).where("clientId", "==", input.id).get();
-    const [answers, sessions, callbacks, notes, files, outcomes, consents, safeguarding, referrals] = await Promise.all([
+    const [answers, sessions, callbacks, notes, files, outcomes, consents, safeguarding, referrals, visitChecks] = await Promise.all([
       byClient(C.answers),
       byClient(C.sessions),
       byClient(C.callbacks),
@@ -259,6 +260,7 @@ export const clientHandlers: HandlerGroup = {
       byClient(C.consents),
       byClient(C.safeguarding),
       byClient(C.referrals),
+      byClient(C.visitChecks),
     ]);
     const fileRecords = await Promise.all(
       files.docs
@@ -285,6 +287,8 @@ export const clientHandlers: HandlerGroup = {
       consents: consents.docs.map((d) => docOut(d)),
       safeguarding: ctx.can("safeguarding.view") ? safeguarding.docs.map((d) => docOut(d)) : [],
       referrals: referrals.docs.map((d) => docOut(d)),
+      // Who was alerted is about staff, not the client, so it's left out.
+      visitChecks: visitChecks.docs.map((d) => ({ ...checkOut(ctx, d.data() as CheckDoc), alerts: undefined })),
     };
   },
 

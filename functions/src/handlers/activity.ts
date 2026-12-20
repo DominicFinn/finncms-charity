@@ -6,6 +6,7 @@ import type { HandlerGroup } from "../core/dispatch.js";
 import { fail } from "../core/errors.js";
 import { C, db, docOut, fromIso, serialise } from "../core/firebase.js";
 import { assertActiveUser, clientFor, clientNames, strip, touchActivity, who, type ClientDoc } from "./common.js";
+import { checkRef, withChecks } from "../visits/store.js";
 import { assertCanSeeSet, loadQuestions, loadSet, validateAnswers } from "./questionnaires.js";
 
 async function assertExists(collection: string, ids: string[], what: string) {
@@ -65,7 +66,7 @@ export const activityHandlers: HandlerGroup = {
     if (input.to) q = q.where("startsAt", "<", fromIso(input.to));
     q = q.orderBy("startsAt", input.clientId ? "desc" : "asc").limit(input.limit);
     const snap = await q.get();
-    const sessions = snap.docs.map((d) => sessionOut(ctx, d));
+    const sessions = await withChecks(ctx, snap.docs.map((d) => sessionOut(ctx, d)));
     if (input.clientId) return sessions;
     const names = await clientNames(ctx, sessions.map((s) => s.clientId));
     return sessions.map((s) => ({ ...s, clientName: names.get(s.clientId) }));
@@ -116,6 +117,10 @@ export const activityHandlers: HandlerGroup = {
     const clientId = snap.get("clientId") as string;
     await clientFor(ctx, clientId, "activity");
     const p = input.patch;
+    const moved = (p.staffUid && p.staffUid !== snap.get("staffUid")) || p.status === "cancelled" || p.status === "did_not_attend";
+    if (moved && (await checkRef(input.id).get()).get("status") === "open") {
+      throw fail.precondition("Someone is checked in to this visit. They need to check out before it can be cancelled or reassigned.");
+    }
     const typeId = p.typeId ?? (snap.get("typeId") as string);
     const type = await sessionType(typeId);
     if (p.staffUid && p.staffUid !== snap.get("staffUid")) await assertActiveUser(p.staffUid);

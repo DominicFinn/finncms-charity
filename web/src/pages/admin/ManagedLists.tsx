@@ -16,6 +16,7 @@ interface Item {
   description?: string;
   inPerson?: boolean;
   isOther?: boolean;
+  requiresCheckIn?: boolean;
 }
 
 function ListEditor({
@@ -81,6 +82,13 @@ function ListEditor({
                 onChange={(e) => setEditing({ ...editing, isOther: e.target.checked })}
               />
             )}
+            {withIsOther && (
+              <Checkbox
+                label="Staff check in and out of visits here"
+                checked={!!editing.requiresCheckIn}
+                onChange={(e) => setEditing({ ...editing, requiresCheckIn: e.target.checked })}
+              />
+            )}
             {editing.id && <Checkbox label="Archived (kept for reports, hidden from new records)" checked={editing.archived} onChange={(e) => setEditing({ ...editing, archived: e.target.checked })} />}
             <MutationError error={error} />
             <div className="flex gap-2">
@@ -100,6 +108,7 @@ function ListEditor({
                         {i.name}
                         {i.inPerson && <Badge variant="outline">In person</Badge>}
                         {i.isOther && <Badge variant="outline">Other</Badge>}
+                        {i.requiresCheckIn && <Badge variant="outline">Check-in</Badge>}
                         {i.archived && <Badge variant="secondary">Archived</Badge>}
                       </span>
                       {i.description && <span className="text-sm text-muted-foreground">{i.description}</span>}
@@ -156,7 +165,7 @@ export function SessionLocationsAdmin() {
         intro="Where in-person sessions take place. Reports group sessions by these. Keep one Other option for anything not on the list."
         query={query}
         withIsOther
-        save={(i) => save.mutateAsync({ id: i.id, name: i.name, isOther: !!i.isOther, archived: i.archived })}
+        save={(i) => save.mutateAsync({ id: i.id, name: i.name, isOther: !!i.isOther, requiresCheckIn: !!i.requiresCheckIn, archived: i.archived })}
       />
       <OtherLocations />
     </div>

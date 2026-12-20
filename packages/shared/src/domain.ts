@@ -5,7 +5,8 @@
 import type { Permission } from "./permissions.js";
 
 export type ISODate = string;
-export type Channel = "ui" | "mcp" | "system";
+/** Where a call came from. "integration" is a server, such as the charity's website, using an integration key. */
+export type Channel = "ui" | "mcp" | "system" | "integration";
 
 export const CONTACT_METHODS = ["phone", "email", "post", "in_person", "text"] as const;
 export type ContactMethod = (typeof CONTACT_METHODS)[number];
@@ -321,6 +322,14 @@ export interface OrgSettings {
   /** Hours before a callback is due that a reminder is sent. */
   reminderLeadHours: number;
   calendarSyncEnabled: boolean;
+  /** Days after a referral is accepted or declined before its personal details are removed. */
+  referralRetentionDays: number;
+  /** Fewest trustees present for a meeting to be quorate. */
+  quorumMinimum: number;
+  /** Share of serving trustees who must be present, from 0 to 1. 0 means only the minimum applies. */
+  quorumFraction: number;
+  /** Website origins allowed to send page views to the analytics endpoint, such as https://www.example.org. */
+  analyticsAllowedOrigins: string[];
 }
 
 export const DEFAULT_ORG_SETTINGS: OrgSettings = {
@@ -331,12 +340,16 @@ export const DEFAULT_ORG_SETTINGS: OrgSettings = {
   sessionTimeoutMinutes: 30,
   reminderLeadHours: 24,
   calendarSyncEnabled: false,
+  referralRetentionDays: 90,
+  quorumMinimum: 3,
+  quorumFraction: 0,
+  analyticsAllowedOrigins: [],
 };
 
 export interface Notification {
   id: string;
   userUid: string;
-  kind: "callback_due" | "callback_overdue" | "safeguarding_assigned" | "retention_upcoming";
+  kind: "callback_due" | "callback_overdue" | "safeguarding_assigned" | "retention_upcoming" | "referral_assigned";
   message: string;
   link?: string;
   createdAt: ISODate;
@@ -349,6 +362,99 @@ export interface ApiTokenSummary {
   createdAt: ISODate;
   lastUsedAt?: ISODate;
   expiresAt: ISODate;
+  revokedAt?: ISODate;
+}
+
+// Referrals
+
+export const REFERRAL_STATUSES = ["new", "contacted", "accepted", "declined"] as const;
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
+
+export const REFERRER_TYPES = ["self", "family_or_friend", "professional"] as const;
+export type ReferrerType = (typeof REFERRER_TYPES)[number];
+
+/**
+ * A referral sent in from outside, usually the charity's website. It waits in
+ * a triage queue until someone accepts it (which creates or links a client)
+ * or declines it. Personal details are removed a set time after that decision.
+ */
+export interface Referral {
+  id: string;
+  /** Short reference shown to the person who referred, such as R-7K3Q9X. */
+  reference: string;
+  status: ReferralStatus;
+  /** Name of the integration key it came in on, such as "Website". */
+  source: string;
+  referrerType: ReferrerType;
+  referrerName?: string;
+  referrerRelationship?: string;
+  referrerOrganisation?: string;
+  referrerPhone?: string;
+  referrerEmail?: string;
+  firstName: string;
+  lastName: string;
+  addressLine?: string;
+  town?: string;
+  postcode?: string;
+  postcodeDistrict?: string;
+  phone?: string;
+  email?: string;
+  preferredContactMethod?: ContactMethod;
+  helpNeeded: string;
+  helpCategoryHints: string[];
+  /** Whether the person knows about this referral. Always true for self referrals. */
+  personAware: boolean;
+  consentToContact: boolean;
+  heardAbout?: string;
+  sourceUrl?: string;
+  assigneeUid?: string;
+  /** Staff notes made while triaging. */
+  notes?: string;
+  declineReason?: string;
+  clientId?: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  decidedAt?: ISODate;
+  decidedBy?: string;
+  /** Set when personal details were removed under the retention policy. */
+  anonymisedAt?: ISODate;
+}
+
+export interface ReferralSummary {
+  id: string;
+  reference: string;
+  status: ReferralStatus;
+  source: string;
+  referrerType: ReferrerType;
+  displayName: string;
+  town?: string;
+  postcodeDistrict?: string;
+  helpCategoryHints: string[];
+  assigneeUid?: string;
+  createdAt: ISODate;
+  anonymisedAt?: ISODate;
+}
+
+/** An existing client that might be the same person as a referral. */
+export interface PossibleDuplicate {
+  clientId: string;
+  displayName: string;
+  town?: string;
+  postcodeDistrict?: string;
+  /** What matched, for example "name and postcode". */
+  reason: string;
+}
+
+export interface IntegrationKeySummary {
+  id: string;
+  name: string;
+  /** Label stored on every referral sent with this key, such as "Website". */
+  source: string;
+  /** Most referrals accepted from this key in one hour. */
+  hourlyLimit: number;
+  createdAt: ISODate;
+  createdBy: string;
+  lastUsedAt?: ISODate;
   revokedAt?: ISODate;
 }
 
@@ -420,4 +526,170 @@ export interface RetentionCandidate {
   lastActivityAt: ISODate;
   anonymiseAfter: ISODate;
   heldBySafeguarding: boolean;
+}
+
+// Trust meetings
+
+export const MEETING_TYPES = ["board", "agm", "egm", "subcommittee", "other"] as const;
+export type MeetingType = (typeof MEETING_TYPES)[number];
+
+export const MEETING_TYPE_LABELS: Record<MeetingType, string> = {
+  board: "Board meeting",
+  agm: "Annual general meeting",
+  egm: "Extraordinary general meeting",
+  subcommittee: "Subcommittee",
+  other: "Other",
+};
+
+export const ATTENDANCE_STATUSES = ["present", "apologies", "absent"] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+/** A trustee or board member. Kept after they stand down, so old registers still make sense. */
+export interface Trustee {
+  id: string;
+  name: string;
+  /** For example Chair, Treasurer, Secretary or Trustee. */
+  role: string;
+  email?: string;
+  /** YYYY-MM-DD. */
+  startDate?: string;
+  /** YYYY-MM-DD. */
+  endDate?: string;
+  active: boolean;
+  /** The system user this trustee signs in as, if any. */
+  userUid?: string;
+  createdAt: ISODate;
+  updatedAt?: ISODate;
+}
+
+export interface AgendaItem {
+  id: string;
+  title: string;
+  presenter?: string;
+  /** What the item is about, written before the meeting. */
+  notes?: string;
+  /** What was discussed and decided. */
+  minutes?: string;
+}
+
+export interface MeetingAttendance {
+  trusteeId: string;
+  status: AttendanceStatus;
+}
+
+export interface MeetingGuest {
+  name: string;
+  organisation?: string;
+}
+
+export type MinutesStatus = "draft" | "approved";
+
+export interface Meeting {
+  id: string;
+  title: string;
+  type: MeetingType;
+  startsAt: ISODate;
+  endsAt?: ISODate;
+  location?: string;
+  onlineLink?: string;
+  agenda: AgendaItem[];
+  /** Minutes not tied to one agenda item. */
+  generalMinutes?: string;
+  attendance: MeetingAttendance[];
+  guests: MeetingGuest[];
+  /** Staff in attendance. */
+  staffUids: string[];
+  status: MinutesStatus;
+  approvedAt?: ISODate;
+  approvedBy?: string;
+  /** The later meeting at which these minutes were approved. */
+  approvedAtMeetingId?: string;
+  createdAt: ISODate;
+  createdBy: string;
+  updatedAt?: ISODate;
+}
+
+export type MeetingActionStatus = "open" | "done";
+
+export interface MeetingAction {
+  id: string;
+  /** The meeting the action was raised at. */
+  meetingId: string;
+  /** When that meeting started, so earlier open actions can be found. */
+  raisedAt: ISODate;
+  description: string;
+  ownerTrusteeId?: string;
+  ownerUid?: string;
+  /** YYYY-MM-DD. */
+  dueDate?: string;
+  status: MeetingActionStatus;
+  completedAt?: ISODate;
+  /** The meeting at which it was reported done, if any. */
+  completedAtMeetingId?: string;
+  createdAt: ISODate;
+  createdBy: string;
+  updatedAt?: ISODate;
+}
+
+export interface MeetingPaper {
+  id: string;
+  meetingId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  description: string;
+  status: "pending" | "ready";
+  createdAt: ISODate;
+  createdBy: string;
+}
+
+export interface Quorum {
+  /** Trustees serving on the day of the meeting. */
+  eligible: number;
+  present: number;
+  required: number;
+  quorate: boolean;
+}
+
+/** One row of an analytics breakdown, such as a page and its views. */
+export interface AnalyticsRow {
+  label: string;
+  count: number;
+}
+
+export interface AnalyticsDay {
+  date: string;
+  views: number;
+  visitors: number;
+  sessions: number;
+}
+
+/**
+ * Website analytics for a date range, from the daily rollups. Visitors are
+ * counted once per day, so `visitors` over several days is a sum of daily
+ * visitors rather than distinct people. `newVisitors` is exact, because a
+ * visitor is only new once.
+ */
+export interface AnalyticsSummary {
+  from: string;
+  to: string;
+  totals: {
+    views: number;
+    sessions: number;
+    visitors: number;
+    newVisitors: number;
+    returningVisitors: number;
+    returningSessions: number;
+    events: number;
+  };
+  daily: AnalyticsDay[];
+  pages: AnalyticsRow[];
+  landingPages: AnalyticsRow[];
+  referrers: AnalyticsRow[];
+  sources: AnalyticsRow[];
+  mediums: AnalyticsRow[];
+  campaigns: AnalyticsRow[];
+  devices: AnalyticsRow[];
+  browsers: AnalyticsRow[];
+  eventNames: AnalyticsRow[];
 }

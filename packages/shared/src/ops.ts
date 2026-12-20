@@ -7,9 +7,13 @@
 import { z } from "zod";
 import type * as D from "./domain.js";
 import {
+  ATTENDANCE_STATUSES,
   CONSENT_PURPOSES,
+  MEETING_TYPES,
   CONTACT_METHODS,
   QUESTION_TYPES,
+  REFERRAL_STATUSES,
+  REFERRER_TYPES,
   REPORT_DIMENSIONS,
   SAFEGUARDING_SEVERITIES,
   SAFEGUARDING_STATUSES,
@@ -21,6 +25,12 @@ const isoDateTime = z.iso.datetime({ offset: true });
 const isoDate = z.iso.date();
 const shortText = z.string().trim().max(200);
 const longText = z.string().max(20_000);
+/** A web origin: scheme, host and optional port, with no path. */
+export const originSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/, "Enter an origin such as https://www.example.org, with no path or trailing slash.");
 const limit = z.number().int().min(1).max(500).default(50);
 
 const answerValue = z.union([z.string().max(5000), z.number(), z.boolean(), z.array(z.string().max(500)), z.null()]);
@@ -78,6 +88,98 @@ export const reportFiltersSchema = z.object({
   staffUid: id.optional(),
 });
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
+
+/** Optional text from a public form: blank means not given. */
+const formText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+/**
+ * A referral as sent by an integration, such as the charity's website. Strict:
+ * unknown fields are rejected, so a form can't smuggle extra data in. Every
+ * field is length capped. The person being referred must agree to be
+ * contacted, or the referrer must say they know about the referral.
+ */
+export const referralSubmissionSchema = z
+  .object({
+    referrerType: z.enum(REFERRER_TYPES),
+    referrerName: formText(120),
+    referrerRelationship: formText(120),
+    referrerOrganisation: formText(160),
+    referrerPhone: formText(40),
+    referrerEmail: z.email().max(254).optional().or(z.literal("").transform(() => undefined)),
+    firstName: z.string().trim().min(1).max(80),
+    lastName: z.string().trim().min(1).max(80),
+    addressLine: formText(200),
+    town: formText(80),
+    postcode: formText(10),
+    phone: formText(40),
+    email: z.email().max(254).optional().or(z.literal("").transform(() => undefined)),
+    preferredContactMethod: z.enum(CONTACT_METHODS).optional(),
+    helpNeeded: z.string().trim().min(1).max(3000),
+    helpCategoryHints: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+    personAware: z.boolean().default(false),
+    consentToContact: z.literal(true),
+    heardAbout: formText(200),
+    sourceUrl: z.url().max(500).optional(),
+    /** Lets the sender retry safely: the same id on the same key returns the first referral. */
+    submissionId: z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (!r.phone && !r.email && !r.addressLine) {
+      ctx.addIssue({ code: "custom", path: ["phone"], message: "Give at least one way to contact the person." });
+    }
+    if (r.referrerType !== "self") {
+      if (!r.referrerName) ctx.addIssue({ code: "custom", path: ["referrerName"], message: "Required when referring someone else." });
+      if (!r.referrerPhone && !r.referrerEmail) {
+        ctx.addIssue({ code: "custom", path: ["referrerPhone"], message: "Give a phone number or email for the referrer." });
+      }
+    }
+  });
+export type ReferralSubmission = z.output<typeof referralSubmissionSchema>;
+export const trusteeSchema = z.object({
+  id: id.optional(),
+  name: shortText.min(1),
+  role: shortText.min(1),
+  // "" clears the field on update.
+  email: z.email().optional().or(z.literal("")),
+  startDate: isoDate.optional().or(z.literal("")),
+  endDate: isoDate.optional().or(z.literal("")),
+  active: z.boolean().default(true),
+  userUid: id.optional().or(z.literal("")),
+});
+
+export const agendaItemSchema = z.object({
+  id: id.optional(),
+  title: shortText.min(1),
+  presenter: shortText.optional(),
+  notes: longText.optional(),
+  minutes: longText.optional(),
+});
+
+/** Meeting fields without defaults, so a patch only changes what it names. */
+const meetingFields = z.object({
+  title: shortText.min(1),
+  type: z.enum(MEETING_TYPES),
+  startsAt: isoDateTime,
+  endsAt: isoDateTime.optional().or(z.literal("")),
+  location: shortText.optional(),
+  onlineLink: z.url({ protocol: /^https$/ }).max(500).optional().or(z.literal("")),
+  agenda: z.array(agendaItemSchema).max(60),
+  generalMinutes: longText.optional(),
+});
+
+const actionFields = z.object({
+  description: z.string().trim().min(1).max(2000),
+  ownerTrusteeId: id.optional().or(z.literal("")),
+  ownerUid: id.optional().or(z.literal("")),
+  dueDate: isoDate.optional().or(z.literal("")),
+});
 
 const dimension = z.enum(REPORT_DIMENSIONS).nullable().default(null);
 
@@ -657,6 +759,10 @@ export const ops = {
         sessionTimeoutMinutes: z.number().int().min(5).max(24 * 60),
         reminderLeadHours: z.number().int().min(1).max(24 * 14),
         calendarSyncEnabled: z.boolean(),
+        referralRetentionDays: z.number().int().min(7).max(3650),
+        quorumMinimum: z.number().int().min(1).max(100),
+        quorumFraction: z.number().min(0).max(1),
+        analyticsAllowedOrigins: z.array(originSchema).max(20),
       })
       .partial(),
     permission: "config.manage",
@@ -696,6 +802,84 @@ export const ops = {
     write: false,
   }),
 
+  // Referrals
+  "referrals.list": op({
+    input: z.object({
+      /** "open" means new or contacted. */
+      status: z.enum([...REFERRAL_STATUSES, "open", "all"]).default("open"),
+      assigneeUid: id.optional(),
+      limit,
+    }),
+    permission: "referrals.view",
+    description: "List referrals, newest first. Status 'open' (the default) means new or contacted.",
+    mcp: true,
+    write: false,
+  }),
+  "referrals.get": op({
+    input: z.object({ id }),
+    permission: "referrals.view",
+    description: "Get a referral with possible matching clients already on the system.",
+    mcp: true,
+    write: false,
+  }),
+  "referrals.update": op({
+    input: z.object({
+      id,
+      status: z.enum(["new", "contacted"]).optional(),
+      // "" unassigns.
+      assigneeUid: id.optional().or(z.literal("")),
+      notes: z.string().max(5000).optional(),
+    }),
+    permission: "referrals.manage",
+    description: "Update a referral's status (new or contacted), who it's assigned to, or the triage notes.",
+    mcp: true,
+    write: true,
+  }),
+  "referrals.accept": op({
+    input: z.object({
+      id,
+      /** Link to this existing client instead of creating a new one. */
+      existingClientId: id.optional(),
+      helpCategoryIds: z.array(id).max(50).default([]),
+    }),
+    permission: "referrals.manage",
+    description: "Accept a referral: creates a client from it (or links an existing client) and adds the referral details as a note.",
+    mcp: true,
+    write: true,
+  }),
+  "referrals.decline": op({
+    input: z.object({ id, reason: z.string().trim().min(1).max(1000) }),
+    permission: "referrals.manage",
+    description: "Decline a referral with a reason.",
+    mcp: true,
+    write: true,
+  }),
+  "integrationKeys.list": op({
+    input: z.object({}),
+    permission: "integrations.manage",
+    description: "List integration keys.",
+    mcp: false,
+    write: false,
+  }),
+  "integrationKeys.create": op({
+    input: z.object({
+      name: shortText.min(1),
+      source: z.string().trim().min(1).max(60),
+      hourlyLimit: z.number().int().min(1).max(1000).default(20),
+    }),
+    permission: "integrations.manage",
+    description: "Create an integration key for a server, such as the website, to send referrals. The key is shown once.",
+    mcp: false,
+    write: true,
+  }),
+  "integrationKeys.revoke": op({
+    input: z.object({ id }),
+    permission: "integrations.manage",
+    description: "Revoke an integration key. Referrals sent with it are refused from then on.",
+    mcp: false,
+    write: true,
+  }),
+
   // Personal access tokens (MCP) and calendar
   "tokens.list": op({
     input: z.object({}),
@@ -732,6 +916,150 @@ export const ops = {
     mcp: false,
     write: true,
   }),
+
+  // Trust meetings
+  "trustees.list": op({
+    input: z.object({ includeInactive: z.boolean().default(false) }),
+    permission: "meetings.view",
+    description: "List trustees and board members. Former trustees are included when asked.",
+    mcp: true,
+    write: false,
+  }),
+  "trustees.upsert": op({
+    input: trusteeSchema,
+    permission: "meetings.manage",
+    description: "Add a trustee, or update one when an id is given. Trustees are never deleted; set an end date when they stand down.",
+    mcp: false,
+    write: true,
+  }),
+  "meetings.list": op({
+    input: z.object({ from: isoDateTime.optional(), to: isoDateTime.optional(), limit }),
+    permission: "meetings.view",
+    description: "List trust meetings between two dates, soonest first.",
+    mcp: true,
+    write: false,
+  }),
+  "meetings.get": op({
+    input: z.object({ id }),
+    permission: "meetings.view",
+    description:
+      "Get a meeting with its agenda, minutes, register, quorum, the actions raised at it, open actions from earlier meetings and its papers.",
+    mcp: true,
+    write: false,
+  }),
+  "meetings.create": op({
+    input: meetingFields.extend({
+      agenda: meetingFields.shape.agenda.default([]),
+    }),
+    permission: "meetings.manage",
+    description: "Schedule a trust meeting, optionally with its agenda.",
+    mcp: true,
+    write: true,
+  }),
+  "meetings.update": op({
+    input: z.object({ id, patch: meetingFields.partial() }),
+    permission: "meetings.manage",
+    description: "Update a meeting's details, agenda or minutes. Approved minutes can't be changed.",
+    mcp: true,
+    write: true,
+  }),
+  "meetings.setRegister": op({
+    input: z.object({
+      id,
+      attendance: z.array(z.object({ trusteeId: id, status: z.enum(ATTENDANCE_STATUSES) })).max(100),
+      guests: z.array(z.object({ name: shortText.min(1), organisation: shortText.optional() })).max(50).default([]),
+      staffUids: z.array(id).max(50).default([]),
+    }),
+    permission: "meetings.manage",
+    description: "Record who attended a meeting: trustees present, sending apologies or absent, guests and staff.",
+    mcp: true,
+    write: true,
+  }),
+  "meetings.approveMinutes": op({
+    input: z.object({ id, atMeetingId: id.optional() }),
+    permission: "meetings.manage",
+    description: "Mark a meeting's minutes as approved, usually at a later meeting. Approved minutes are locked.",
+    mcp: false,
+    write: true,
+  }),
+  "meetings.reopenMinutes": op({
+    input: z.object({ id, reason: z.string().trim().min(1).max(1000) }),
+    permission: "meetings.manage",
+    description: "Return approved minutes to draft so a correction can be made. The reason is kept in the audit log.",
+    mcp: false,
+    write: true,
+  }),
+  "meetingActions.list": op({
+    input: z.object({
+      meetingId: id.optional(),
+      status: z.enum(["open", "done"]).optional(),
+      mine: z.boolean().default(false),
+      overdue: z.boolean().default(false),
+      limit,
+    }),
+    permission: "meetings.view",
+    description: "List actions from trust meetings. Filter by meeting, status, your own or overdue.",
+    mcp: true,
+    write: false,
+  }),
+  "meetingActions.create": op({
+    input: z.object({ meetingId: id, ...actionFields.shape }),
+    permission: "meetings.manage",
+    description: "Record an action raised at a meeting, with an owner and due date.",
+    mcp: true,
+    write: true,
+  }),
+  "meetingActions.update": op({
+    input: z.object({
+      id,
+      patch: actionFields.partial().extend({ status: z.enum(["open", "done"]).optional() }),
+      /** The meeting at which it was reported done. */
+      atMeetingId: id.optional(),
+    }),
+    permission: "meetings.manage",
+    description: "Update an action, for example mark it done at a meeting.",
+    mcp: true,
+    write: true,
+  }),
+  "meetingPapers.createUpload": op({
+    input: z.object({
+      meetingId: id,
+      fileName: z.string().trim().min(1).max(200),
+      contentType: z.string().max(100),
+      sizeBytes: z.number().int().min(1).max(25 * 1024 * 1024),
+      description: z.string().trim().min(1).max(1000),
+    }),
+    permission: "meetings.manage",
+    description: "Start uploading a paper for a meeting. Returns a short lived URL to send the file to.",
+    mcp: false,
+    write: true,
+  }),
+  "meetingPapers.completeUpload": op({
+    input: z.object({ id }),
+    permission: "meetings.manage",
+    description: "Confirm a meeting paper upload has finished.",
+    mcp: false,
+    write: true,
+  }),
+  "meetingPapers.getDownloadUrl": op({
+    input: z.object({ id }),
+    permission: "meetings.view",
+    description: "Get a short lived URL to download a meeting paper.",
+    mcp: false,
+    write: false,
+  }),
+
+  // Website analytics
+  "analytics.summary": op({
+    input: z
+      .object({ from: isoDate, to: isoDate })
+      .refine((v) => v.from <= v.to, { message: "The start date must be on or before the end date.", path: ["to"] })
+      .refine((v) => (Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 <= 400, { message: "Choose a range of 400 days or less.", path: ["from"] }),
+    permission: "analytics.view",
+    description: "Website analytics for a date range: page views, visits, new and returning visitors, top pages, referrers, campaigns and devices. Contains no personal data.",
+    mcp: true,
+    write: false,
+  }),
 } as const;
 
 export type OpName = keyof typeof ops;
@@ -754,6 +1082,7 @@ export interface ClientExport {
   outcomes: D.Outcome[];
   consents: D.ConsentRecord[];
   safeguarding: D.SafeguardingConcern[];
+  referrals: D.Referral[];
 }
 
 export interface Dashboard {
@@ -763,6 +1092,26 @@ export interface Dashboard {
   notifications: D.Notification[];
   openSafeguarding?: number;
   retentionDue?: number;
+  /** Referrals with status new. Only for users with referrals.view. */
+  newReferrals?: number;
+  /** Open meeting actions past their due date. Only for people who can see meetings. */
+  overdueMeetingActions?: number;
+}
+
+export interface MeetingDetail {
+  meeting: D.Meeting;
+  quorum: D.Quorum;
+  /** Everyone named on the register: trustees serving on the day plus any former trustee recorded. */
+  trustees: D.Trustee[];
+  /** Actions raised at this meeting. */
+  actions: D.MeetingAction[];
+  /** Actions from earlier meetings still open, to review at this one. */
+  carriedForward: D.MeetingAction[];
+  /** Earlier actions reported done at this meeting. */
+  completedHere: D.MeetingAction[];
+  papers: D.MeetingPaper[];
+  /** Title and date of the meeting that approved these minutes. */
+  approvedAtMeeting?: { id: string; title: string; startsAt: D.ISODate };
 }
 
 /** What each operation returns. */
@@ -833,11 +1182,36 @@ export interface OpOutputs {
     byUser: { actorUid: string; actorName: string; count: number; firstAt: D.ISODate; lastAt: D.ISODate }[];
   };
   "retention.upcoming": D.RetentionCandidate[];
+  "referrals.list": Page<D.ReferralSummary>;
+  "referrals.get": { referral: D.Referral; possibleDuplicates: D.PossibleDuplicate[] };
+  "referrals.update": D.Referral;
+  "referrals.accept": { referral: D.Referral; clientId: string; createdClient: boolean };
+  "referrals.decline": D.Referral;
+  "integrationKeys.list": D.IntegrationKeySummary[];
+  "integrationKeys.create": { key: string; summary: D.IntegrationKeySummary };
+  "integrationKeys.revoke": { ok: true };
   "tokens.list": D.ApiTokenSummary[];
   "tokens.create": { token: string; summary: D.ApiTokenSummary };
   "tokens.revoke": { ok: true };
   "calendar.connectUrl": { url: string };
   "calendar.disconnect": { ok: true };
+  "analytics.summary": D.AnalyticsSummary;
+  "trustees.list": D.Trustee[];
+  "trustees.upsert": D.Trustee;
+  "meetings.list": D.Meeting[];
+  "meetings.get": MeetingDetail;
+  "meetings.create": D.Meeting;
+  "meetings.update": D.Meeting;
+  "meetings.setRegister": D.Meeting;
+  "meetings.approveMinutes": D.Meeting;
+  "meetings.reopenMinutes": D.Meeting;
+  "meetingActions.list": (D.MeetingAction & { meetingTitle?: string })[];
+  "meetingActions.create": D.MeetingAction;
+  "meetingActions.update": D.MeetingAction;
+  /** Send the file body to uploadUrl with uploadMethod and exactly these headers. */
+  "meetingPapers.createUpload": { paper: D.MeetingPaper; uploadUrl: string; uploadMethod: "PUT" | "POST"; uploadHeaders: Record<string, string> };
+  "meetingPapers.completeUpload": D.MeetingPaper;
+  "meetingPapers.getDownloadUrl": { url: string; expiresAt: D.ISODate };
 }
 
 // Compile time check that every op has an output type and vice versa.

@@ -46,6 +46,20 @@
         }
       },
       {
+        "source": "/api/referrals",
+        "function": {
+          "functionId": "referralsIntake",
+          "region": "europe-west2"
+        }
+      },
+      {
+        "source": "/api/collect",
+        "function": {
+          "functionId": "collect",
+          "region": "europe-west2"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
@@ -72,6 +86,9 @@
           }
         ]
       }
+    ],
+    "predeploy": [
+      "npm run build -w web"
     ]
   },
   "emulators": {
